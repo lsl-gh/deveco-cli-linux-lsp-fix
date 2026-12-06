@@ -52,7 +52,7 @@ init 立即抛错 → 自动重试 3 次 → 你看到的 "3/3 exhausted"。
 
 ## 修复内容（极小、无破坏）
 
-把 `buildCltToolPaths` 的 `arktsLangServerCandidates` 从**单一候选**扩展为**按顺序探测的候选列表**，
+把 `buildCltToolPaths` 的 `arktsLangServerCandidates` 从**单一候选**扩展为**按序探测的候选列表**，
 在原有候选之后补充 CLT/Studio 常见布局（并支持环境变量覆盖）：
 
 ```js
@@ -70,27 +70,49 @@ arktsLangServerCandidates:[
 - 下游 `sa(root)` / `np(root)` 已天然同时支持 `<root>/out/index.js` 与 `<root>/ace-server/out/index.js` 两种布局，无需改动；
 - 可用环境变量 `DEVECO_CLI_LSP_SERVER_PATH=/path/to/.../out/index.js` 精确指定 LSP 入口。
 
-## 使用方法
+## 一键使用（推荐）
 
 ```bash
-python3 patch/apply.py            # 自动定位 deveco-cli-common/dist/cli.js 并打补丁（幂等，自动备份）
-node --check <目标cli.js>          # 脚本会打印目标路径，可自行做语法校验
-# 重启 DevEco Code / 新开会话，使 MCP 进程重新加载补丁（运行中的 node 进程不会热更新代码）
-python3 patch/apply.py --revert   # 需要时从备份还原
+bash apply.sh            # = python3 patch/apply.py
+# 重启 DevEco Code / 新开会话，使 MCP 进程重新加载补丁
+bash apply.sh --dry-run  # 预览
+bash apply.sh --revert   # 从备份还原
 ```
 
-> ⚠️ 补丁修改的是安装包内的 `cli.js`，**升级 DevEco Studio / 命令行工具后会被覆盖**，需要重新 apply。
-> 本仓库只发布**补丁与说明**，不分发华为专有的整包代码。
+`patch/apply.py` 的特性（专为"升级后快速重打"设计）：
+
+- **自动定位**：扫描 `~/.local/lib`、`~/.local/share`、`/usr/local/lib`、`/usr/lib` 下所有
+  `@deveco/deveco-cli/node_modules/@deveco/deveco-cli-*/dist/cli.js`，只处理含目标锚点的文件（即 `deveco-cli-common`）。
+- **锚点容错**：即使内部 path 模块别名被改名（如 `U`↔`S`），用正则仍能匹配并正确重写。
+- **幂等**：已打过补丁的文件自动跳过。
+- **安全**：改动前自动 `*.bak-<时间>` 备份；打完自动 `node --check`，**语法失败自动回滚**。
+- **可覆盖**：`DEVECO_CLI_LSP_SERVER_PATH` 指定 LSP 入口；`DEVECO_CLI_COMMON_CLI`/`--file` 指定目标文件。
+- 结束时打印将使用的 LSP 入口与重启提示。
+
+> ⚠️ 补丁修改的是安装包内的 `cli.js`，**升级 DevEco Studio / 命令行工具后会被覆盖**，重新执行 `bash apply.sh` 即可（幂等、会自动跳过已打补丁）。
+> 本仓库只发布**补丁与脚本**，不分发华为专有的整包代码。许可证见 [LICENSE](LICENSE)（仅覆盖本仓库脚本与文档）。
 
 ## 验证（端到端）
 
 见 `verify/verification.md`。核心：用补丁后的 `cli.js` 起一个**独立 MCP 进程**，走真实 MCP 协议调用 `check`：
 
 - 修复前：`Project initialization failed ... 3/3 exhausted`
-- 修复后：`ohpm install ✓ → hvigor sync ✓ → dependency parse ✓ → LSP init ...`，随后 `check` 返回 `no diagnostics`
+- 修复后：`ohpm install ✓ → hvigor sync ✓ → dependency parse ✓ → LSP init ...`，随后 `check` 返回诊断
+- 重启后本机实测：`deveco_check` 对多个跨模块 `.ets` 返回真实诊断（unused import / etsLint / 权限告警等）。
 
 ## 适用范围
 
 - 平台：Linux（Windows/macOS 走 `resolveLspServerPath` 的 `plugins/openharmony/ace-server/out/index.js`，本就有路径，不受影响）
 - 模式：CLT（`DEVECO_CLI_CLT_PATH`）—— 本补丁仅改 CLT 分支的候选列表
 - 组件：`@deveco/deveco-cli-common`（DevEco Code 内置 deveco MCP 的 `serve mcp` 引擎）
+
+## 目录
+
+```
+README.md
+LICENSE
+apply.sh                 # 一键封装（bash apply.sh）
+patch/apply.py           # 打补丁脚本（幂等/自动校验/自动回滚）
+patch/CHANGE.md          # before/after 变更片段
+verify/verification.md   # 端到端验证记录
+```
